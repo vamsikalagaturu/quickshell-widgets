@@ -142,20 +142,23 @@ PanelWindow {
         anchors.fill: parent
         radius: Theme.s(14)
 
-        Text {
+        Item {
             id: glyph
             anchors.left: parent.left; anchors.leftMargin: Theme.s(18)
             anchors.verticalCenter: parent.verticalCenter
             width: Theme.s(22)
-            horizontalAlignment: Text.AlignHCenter
-            font.family: Theme.mono
-            font.pixelSize: Theme.s(16)
-            color: win.muted ? Theme.danger : Theme.accent
-            text: {
-                if (win.kind === "brightness") return ""
-                if (win.kind === "mic") return win.muted ? "" : ""
-                if (win.muted) return ""
-                return win.value < 0.34 ? "" : ""
+            height: Theme.s(16)
+
+            Icon {
+                anchors.centerIn: parent
+                size: Theme.s(16)
+                color: win.muted ? Theme.danger : Theme.accent
+                name: {
+                    if (win.kind === "brightness") return "sun"
+                    if (win.kind === "mic") return win.muted ? "mic-off" : "mic"
+                    if (win.muted) return "volume-x"
+                    return win.value < 0.34 ? "volume-1" : "volume-2"
+                }
             }
         }
 

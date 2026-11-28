@@ -38,9 +38,9 @@ Scope {
     })).concat([{ kind: "region", name: "", label: "Region", detail: "drag, or click a window" }])
 
     readonly property var audioModes: [
-        { id: "none", label: "None", icon: String.fromCodePoint(0xF0581) },
-        { id: "mic", label: "Mic", icon: String.fromCodePoint(0xF036C) },
-        { id: "system", label: "System", icon: String.fromCodePoint(0xF057E) }
+        { id: "none", label: "None", icon: "volume-x" },
+        { id: "mic", label: "Mic", icon: "mic" },
+        { id: "system", label: "System", icon: "volume-2" }
     ]
 
     readonly property bool busy: phase !== "idle" && phase !== "saved"
@@ -404,10 +404,9 @@ Scope {
 
                 Row {
                     spacing: Theme.s(10)
-                    Text {
-                        text: ""
-                        font.family: Theme.mono
-                        font.pixelSize: Theme.s(15)
+                    Icon {
+                        name: "video"
+                        size: Theme.s(15)
                         color: Theme.danger
                         anchors.verticalCenter: parent.verticalCenter
                     }
@@ -444,11 +443,10 @@ Scope {
                             Column {
                                 anchors.centerIn: parent
                                 spacing: Theme.s(3)
-                                Text {
+                                Icon {
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    text: modelData.kind === "region" ? "" : ""
-                                    font.family: Theme.mono
-                                    font.pixelSize: Theme.s(18)
+                                    name: modelData.kind === "region" ? "crop" : "monitor"
+                                    size: Theme.s(18)
                                     color: sel ? Theme.accent : Theme.dim
                                 }
                                 Text {
@@ -499,10 +497,9 @@ Scope {
                             Row {
                                 anchors.centerIn: parent
                                 spacing: Theme.s(7)
-                                Text {
-                                    text: modelData.icon
-                                    font.family: Theme.mono
-                                    font.pixelSize: Theme.s(12)
+                                Icon {
+                                    name: modelData.icon
+                                    size: Theme.s(12)
                                     color: Theme.text
                                     anchors.verticalCenter: parent.verticalCenter
                                 }
@@ -538,12 +535,11 @@ Scope {
                 Item {
                     width: col.width
                     height: Theme.s(30)
-                    Text {
+                    Row {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "  Countdown 3 s"
-                        font.family: Theme.mono
-                        font.pixelSize: Theme.s(11)
-                        color: Theme.dim
+                        spacing: Theme.s(7)
+                        Icon { name: "clock"; size: Theme.s(11); color: Theme.dim; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: "Countdown 3 s"; font.family: Theme.mono; font.pixelSize: Theme.s(11); color: Theme.dim; anchors.verticalCenter: parent.verticalCenter }
                     }
                     Toggle {
                         anchors.right: parent.right
@@ -559,13 +555,11 @@ Scope {
                     radius: Theme.s(10)
                     color: startArea.containsMouse ? Qt.lighter(Theme.danger, 1.12) : Theme.danger
 
-                    Text {
+                    Row {
                         anchors.centerIn: parent
-                        text: "  Start recording"
-                        font.family: Theme.mono
-                        font.pixelSize: Theme.s(12)
-                        font.bold: true
-                        color: Theme.text
+                        spacing: Theme.s(7)
+                        Icon { name: "circle"; size: Theme.s(12); color: Theme.text; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: "Start recording"; font.family: Theme.mono; font.pixelSize: Theme.s(12); font.bold: true; color: Theme.text; anchors.verticalCenter: parent.verticalCenter }
                     }
 
                     MouseArea {
@@ -710,15 +704,25 @@ Scope {
                     color: Theme.text
                 }
 
-                Text {
+                Row {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: rec.phase === "saved" ? rec.shortFile + "  ·  " + rec.clock(rec.elapsed)
-                        : rec.phase === "ready" ? (rec.region ? rec.region.w + "×" + rec.region.h : "")
-                        : (rec.geometry ? "Region" : rec.outputName)
-                        + (rec.audio === "mic" ? "  " : rec.audio === "system" ? "  " : "")
-                    font.family: Theme.mono
-                    font.pixelSize: Theme.s(10)
-                    color: Theme.muted
+                    spacing: Theme.s(7)
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: rec.phase === "saved" ? rec.shortFile + "  ·  " + rec.clock(rec.elapsed)
+                            : rec.phase === "ready" ? (rec.region ? rec.region.w + "×" + rec.region.h : "")
+                            : (rec.geometry ? "Region" : rec.outputName)
+                        font.family: Theme.mono
+                        font.pixelSize: Theme.s(10)
+                        color: Theme.muted
+                    }
+                    Icon {
+                        visible: rec.phase !== "saved" && rec.phase !== "ready" && rec.audio !== "none"
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: rec.audio === "mic" ? "mic" : "volume-2"
+                        size: Theme.s(10)
+                        color: Theme.muted
+                    }
                 }
 
                 Repeater {
@@ -735,7 +739,7 @@ Scope {
 
                 PillButton {
                     visible: rec.phase === "ready"
-                    icon: String.fromCodePoint(0xF044A)
+                    icon: "circle"
                     tint: Theme.danger
                     hint: "Start recording"
                     onClicked: rec.beginCountdown()
@@ -743,7 +747,7 @@ Scope {
 
                 PillButton {
                     visible: Quickshell.screens.length > 1
-                    icon: String.fromCodePoint(0xF04E1)
+                    icon: "arrow-left-right"
                     tint: Theme.accent
                     hint: "Move to the next screen"
                     onClicked: rec.nextPillScreen()
@@ -751,7 +755,7 @@ Scope {
 
                 PillButton {
                     visible: rec.phase === "recording"
-                    icon: String.fromCodePoint(0xF04DB)
+                    icon: "square"
                     tint: Theme.danger
                     hint: "Stop and save to ~/Videos"
                     onClicked: rec.stop()
@@ -759,7 +763,7 @@ Scope {
 
                 PillButton {
                     visible: rec.phase === "ready" || rec.phase === "countdown" || rec.phase === "recording"
-                    icon: rec.phase === "recording" ? String.fromCodePoint(0xF01B4) : String.fromCodePoint(0xF0156)
+                    icon: rec.phase === "recording" ? "trash-2" : "x"
                     tint: Theme.muted
                     hint: rec.phase === "recording" ? "Stop and discard (moves to trash)" : "Cancel"
                     onClicked: rec.cancel()
@@ -767,7 +771,7 @@ Scope {
 
                 PillButton {
                     visible: rec.phase === "saved"
-                    icon: String.fromCodePoint(0xF040A)
+                    icon: "play"
                     tint: Theme.ok
                     hint: "Open the video"
                     onClicked: rec.openFile()
@@ -775,7 +779,7 @@ Scope {
 
                 PillButton {
                     visible: rec.phase === "saved"
-                    icon: String.fromCodePoint(0xF0770)
+                    icon: "folder-open"
                     tint: Theme.accent
                     hint: "Show in folder"
                     onClicked: rec.showFolder()
@@ -783,7 +787,7 @@ Scope {
 
                 PillButton {
                     visible: rec.phase === "saved"
-                    icon: String.fromCodePoint(0xF01B4)
+                    icon: "trash-2"
                     tint: Theme.danger
                     hint: "Delete (moves to trash)"
                     onClicked: rec.deleteFile()
@@ -791,7 +795,7 @@ Scope {
 
                 PillButton {
                     visible: rec.phase === "saved"
-                    icon: String.fromCodePoint(0xF0156)
+                    icon: "x"
                     tint: Theme.muted
                     hint: "Close"
                     onClicked: rec.dismiss()
@@ -812,11 +816,10 @@ Scope {
         width: Theme.s(30); height: width; radius: width / 2
         color: on ? Theme.accentDim : area.containsMouse ? Theme.surfaceAlt : Theme.surface
 
-        Text {
+        Icon {
             anchors.centerIn: parent
-            text: btn.icon
-            font.family: Theme.mono
-            font.pixelSize: Theme.s(16)
+            name: btn.icon
+            size: Theme.s(16)
             color: btn.tint
         }
 
