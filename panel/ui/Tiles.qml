@@ -25,6 +25,11 @@ Column {
                 text: root.b.action || ""; font.pixelSize: Theme.s(11); color: root.b.busy ? Theme.muted : Theme.accent
                 MouseArea { anchors.fill: parent; anchors.margins: -Theme.s(6); cursorShape: Qt.PointingHandCursor; onClicked: if (root.b.onAction) root.b.onAction() }
             }
+            IconButton {
+                visible: !!root.b.onSettings; anchors.verticalCenter: parent.verticalCenter
+                width: Theme.s(26); height: Theme.s(26); icon: "settings"
+                onClicked: root.b.onSettings()
+            }
         }
     }
     Row {

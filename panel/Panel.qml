@@ -3,23 +3,29 @@ import Quickshell.Io
 import "../common"
 import "ui" as UI
 import "sections" as Sections
+import "services/connectivity" as Conn
 
 Popup {
     id: win
     shortcut: "toggle-panel"
     shortcutDescription: "Toggle control panel"
-    implicitWidth: Theme.s(900); implicitHeight: Theme.s(620)
+    // Fixed (900x620 at the default 1.5), not Theme.s(): resizing the layer surface on a
+    // UI-scale change makes the compositor re-centre and redraw it, which flashes.
+    implicitWidth: 1350; implicitHeight: 930
     readonly property var sections: [
         { icon: "layout-dashboard", name: "Overview", hint: "Quick toggles · status", component: overviewComponent },
         { icon: "wifi", name: "Connectivity", hint: "Wi-Fi · wired · Bluetooth", component: connectivityComponent },
         { icon: "volume-2", name: "Volume", hint: "Devices · streams", component: volumeComponent },
+        { icon: "monitor", name: "Displays", hint: "Monitors · brightness", component: displaysComponent },
+        { icon: "battery-full", name: "Power", hint: "Battery · profile · session", component: powerComponent },
+        { icon: "palette", name: "Appearance", hint: "UI scale", component: appearanceComponent },
         { icon: "image", name: "Wallpaper", hint: "Images · backgrounds", component: wallpaperComponent },
         { icon: "gauge", name: "AI Usage", hint: "Codex · Claude", component: usageComponent },
         { icon: "git-branch", name: "GitHub", hint: "Notifications · PRs", component: githubComponent },
         { icon: "server", name: "Ports", hint: "Dev servers · ports", component: portsComponent }
     ]
     property int current: 0
-    onCurrentChanged: { flick.cancelFlick(); flick.contentY = 0 }
+    onCurrentChanged: { flick.cancelFlick(); flick.contentY = 0; cheatsheet = false }
     property int matchRevision: 0
     readonly property string query: input.text.trim().toLowerCase()
     readonly property var visibleSections: {
@@ -30,8 +36,24 @@ Popup {
         }
         return result
     }
+    // Warm the scanner while the panel is open, so Connectivity doesn't fill in after it is shown.
+    property bool connAcquired: false
+    onVisibleChanged: {
+        if (visible && !connAcquired) { Conn.ConnectivityService.acquire(); connAcquired = true }
+        else if (!visible && connAcquired) { Conn.ConnectivityService.release(); connAcquired = false }
+    }
+    property bool cheatsheet: false
+    readonly property var keyGroups: [
+        { title: "Search bar", keys: [
+            ["type", "Filter every section"], ["↑ ↓  Ctrl+J/K", "Switch section"], ["Tab", "Go into the section"],
+            ["Enter", "Open the first match"], ["Esc", "Clear search, then close"], ["?", "This list (when the search is empty)"] ] },
+        { title: "In a section", keys: [
+            ["j k  ↑ ↓", "Move between rows"], ["h l  ← →", "Adjust a slider or option"], ["Enter  Space", "Activate, toggle"],
+            ["[  ]", "Previous / next tab"], ["e", "Open settings (gear rows)"], ["m", "Mute or unmute (sliders)"],
+            ["c", "Copy URL (Ports)"], ["Ctrl+J/K", "Switch section"], ["Esc", "Back, then to the search bar"] ] }
+    ]
     function open() {
-        input.text = ""; current = 0
+        input.text = ""; cheatsheet = false
         for (var i = 0; i < sections.length; i++) { var loader = sectionRepeater.itemAt(i); if (loader && loader.item) loader.item.reset() }
         visible = true; input.forceActiveFocus()
     }
@@ -68,6 +90,9 @@ Popup {
     Component { id: overviewComponent; Sections.OverviewSection {} }
     Component { id: connectivityComponent; Sections.ConnectivitySection {} }
     Component { id: volumeComponent; Sections.VolumeSection {} }
+    Component { id: displaysComponent; Sections.DisplaysSection {} }
+    Component { id: powerComponent; Sections.PowerSection {} }
+    Component { id: appearanceComponent; Sections.AppearanceSection {} }
     Component { id: wallpaperComponent; Sections.WallpaperSection {} }
     Component { id: usageComponent; Sections.UsageSection {} }
     Component { id: githubComponent; Sections.GithubSection {} }
@@ -81,14 +106,22 @@ Popup {
                 anchors.left: parent.left; anchors.right: parent.right; height: Theme.s(40); radius: Theme.s(12); color: Theme.surface
                 border.width: Theme.s(1); border.color: input.activeFocus ? Qt.alpha(Theme.accent, 0.6) : "transparent"
                 Icon { id: glass; x: Theme.s(14); anchors.verticalCenter: parent.verticalCenter; name: "search"; size: Theme.s(15) }
+                UI.IconButton {
+                    id: keysButton
+                    anchors.right: parent.right; anchors.rightMargin: Theme.s(6); anchors.verticalCenter: parent.verticalCenter
+                    icon: "keyboard"; tint: win.cheatsheet ? Theme.accent : Theme.muted
+                    onClicked: win.cheatsheet = !win.cheatsheet
+                }
                 TextInput {
                     id: input
-                    anchors.left: glass.right; anchors.leftMargin: Theme.s(10); anchors.right: parent.right; anchors.rightMargin: Theme.s(12); anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: glass.right; anchors.leftMargin: Theme.s(10); anchors.right: keysButton.left; anchors.rightMargin: Theme.s(8); anchors.verticalCenter: parent.verticalCenter
                     focus: true; font.pixelSize: Theme.s(12); color: Theme.text; selectionColor: Theme.accentDim
                     Text { visible: !input.text; text: "Search settings, devices, networks…"; font: input.font; color: Theme.muted }
                     Keys.onPressed: event => {
                         var ctrl = event.modifiers & Qt.ControlModifier
-                        if (event.key === Qt.Key_Escape) { if (input.text) input.text = ""; else win.close() }
+                        if (event.text === "?" && !input.text) win.cheatsheet = !win.cheatsheet
+                        else if (event.key === Qt.Key_Escape && win.cheatsheet) win.cheatsheet = false
+                        else if (event.key === Qt.Key_Escape) { if (input.text) input.text = ""; else win.close() }
                         else if (event.key === Qt.Key_Down || (ctrl && event.key === Qt.Key_J)) win.switchSection(1)
                         else if (event.key === Qt.Key_Up || (ctrl && event.key === Qt.Key_K)) win.switchSection(-1)
                         else if (event.key === Qt.Key_Tab) win.enterContent(false)
@@ -136,7 +169,8 @@ Popup {
                     Keys.onPressed: event => {
                         var ctrl = event.modifiers & Qt.ControlModifier
                         var loader = sectionRepeater.itemAt(win.current)
-                        if (ctrl && event.key === Qt.Key_J) { win.switchSection(1); event.accepted = true }
+                        if (event.text === "?" || (win.cheatsheet && event.key === Qt.Key_Escape)) { win.cheatsheet = !win.cheatsheet; event.accepted = true }
+                        else if (ctrl && event.key === Qt.Key_J) { win.switchSection(1); event.accepted = true }
                         else if (ctrl && event.key === Qt.Key_K) { win.switchSection(-1); event.accepted = true }
                         else if (loader && loader.item && loader.item.handleKey(event)) event.accepted = true
                         else if (event.key === Qt.Key_Escape) { input.forceActiveFocus(); event.accepted = true }
@@ -164,6 +198,7 @@ Popup {
                                     Connections {
                                         target: sectionLoader.item; ignoreUnknownSignals: true
                                         function onCloseRequested() { input.forceActiveFocus() }
+                                        function onDismissRequested() { win.close() }
                                         function onMatchCountChanged() { win.matchRevision++ }
                                         function onScrollToTop() { flick.contentY = 0 }
                                         function onEnsureVisible(item) {
@@ -179,6 +214,49 @@ Popup {
                 }
             }
             ScrollTrack { anchors.top: flick.top; anchors.bottom: flick.bottom; anchors.right: flick.right; flick: flick }
+            Rectangle {
+                visible: win.cheatsheet
+                anchors.fill: flick
+                radius: Theme.s(12); color: Theme.bg
+                MouseArea { anchors.fill: parent }
+                Column {
+                    anchors.fill: parent; anchors.margins: Theme.s(4)
+                    spacing: Theme.s(16)
+                    Item {
+                        width: parent.width; height: Theme.s(30)
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Keyboard"; font.pixelSize: Theme.s(16); font.bold: true; color: Theme.text }
+                        UI.IconButton { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; icon: "x"; onClicked: win.cheatsheet = false }
+                    }
+                    Repeater {
+                        model: win.keyGroups
+                        Column {
+                            required property var modelData
+                            width: parent.width; spacing: Theme.s(8)
+                            Text { text: modelData.title.toUpperCase(); font.pixelSize: Theme.s(10); font.bold: true; font.letterSpacing: Theme.s(1); color: Theme.muted }
+                            Rectangle {
+                                width: parent.width; height: keyGrid.height + Theme.s(20); radius: Theme.s(12); color: Theme.surface
+                                Grid {
+                                    id: keyGrid
+                                    x: Theme.s(14); y: Theme.s(10); width: parent.width - Theme.s(28)
+                                    columns: 2; columnSpacing: Theme.s(16); rowSpacing: Theme.s(8)
+                                    Repeater {
+                                        model: modelData.keys.length * 2
+                                        Text {
+                                            required property int index
+                                            readonly property var pair: modelData.keys[Math.floor(index / 2)]
+                                            width: index % 2 === 0 ? Theme.s(130) : keyGrid.width - Theme.s(130) - keyGrid.columnSpacing
+                                            text: pair[index % 2]
+                                            font.family: index % 2 === 0 ? Theme.mono : font.family
+                                            font.pixelSize: Theme.s(11)
+                                            color: index % 2 === 0 ? Theme.accent : Theme.dim
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -9,7 +9,7 @@ Column {
     spacing: Theme.s(8)
     Text { text: (root.b.title || "").toUpperCase(); font.pixelSize: Theme.s(10); font.bold: true; font.letterSpacing: Theme.s(1); color: Theme.muted; height: Theme.s(22); verticalAlignment: Text.AlignVCenter }
     Grid { id: grid; columns: 3; spacing: Theme.s(10); readonly property real cell: (root.width - spacing * 2) / 3
-        Repeater { id: thumbRepeater; model: (root.b.items || []).length
+        Repeater { id: thumbRepeater; model: root.visible ? (root.b.items || []).length : 0
             Rectangle {
                 readonly property var modelData: root.b.items[index]
                 required property int index
@@ -18,7 +18,9 @@ Column {
                 readonly property bool thumbMissing: missingFor !== "" && missingFor === modelData.path
                 Image {
                     anchors.fill: parent; fillMode: Image.PreserveAspectCrop; asynchronous: true
-                    sourceSize.width: Math.ceil(width); sourceSize.height: Math.ceil(height)
+                    // Fixed, not tied to the tile: a UI-scale change would otherwise re-decode every thumbnail.
+                    sourceSize.width: 512
+                    smooth: true; mipmap: true
                     readonly property string file: modelData.thumb && !parent.thumbMissing ? modelData.thumb : (modelData.path || "")
                     source: file ? (file.startsWith("/") ? "file://" + file : file) : ""
                     onStatusChanged: if (status === Image.Error && modelData.thumb && !parent.thumbMissing) {

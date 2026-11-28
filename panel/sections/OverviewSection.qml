@@ -1,12 +1,17 @@
 import QtQuick
+import Quickshell.Services.UPower
+import "../../common"
 import "../ui" as UI
 import "../services/connectivity" as Conn
 import "../services/volume" as Volume
+import "../services/displays" as Displays
+import "../services/notifications" as Notifications
 import "../../usage" as Usage
 import "../services/github" as GitHub
 
 UI.SectionPage {
     sectionName: "Overview"
+    onVisibleChanged: if (visible) { Displays.DisplaysService.refreshBrightness(); Inhibitors.refresh() }
 
     function audioRow(node, kind) {
         var s = Volume.VolumeService
@@ -29,14 +34,30 @@ UI.SectionPage {
         var input = s.sources.find(n => s.isDefault({ kind: "source", node: n }))
         var bt = c.devices.find(d => d.connected)
         var player = s.players.find(p => p.isPlaying) || s.players[0]
+        var d = Displays.DisplaysService, n = Notifications.NotificationsService
         var rows = [audioRow(output, "sink"), audioRow(input, "source")].filter(Boolean)
+        if (d.brightness >= 0)
+            rows.push({ id: "brightness", icon: "sun", title: "Brightness", sub: "Built-in display", trail: "slider", level: d.brightness,
+                        setLevel: v => d.setBrightness(v), adjust: x => d.setBrightness(d.brightness + x * 0.05) })
+        var profiles = PowerProfiles.hasPerformanceProfile
+            ? [PowerProfile.PowerSaver, PowerProfile.Balanced, PowerProfile.Performance] : [PowerProfile.PowerSaver, PowerProfile.Balanced]
+        var profileNames = ["Power saver", "Balanced", "Performance"]
+        var profileIcons = ["leaf", "scale", "rocket"]
         var blocks = [
             { type: "tiles", items: [
                 { icon: "wifi", label: "Wi-Fi", sub: c.connectedNet ? c.connectedNet.name : c.wifiEnabled ? "On" : "Off", on: c.wifiEnabled, activate: () => c.toggleWifi() },
-                { icon: "bluetooth", label: "Bluetooth", sub: bt ? (bt.name || bt.deviceName || bt.address) : c.adapter && c.adapter.enabled ? "On" : "Off", on: !!(c.adapter && c.adapter.enabled), activate: () => c.toggleBluetooth() },
+                { icon: "bluetooth", label: "Bluetooth",
+                  sub: bt ? (bt.name || bt.deviceName || bt.address) + (bt.batteryAvailable ? " · " + Math.round(bt.battery * 100) + "%" : "")
+                          : c.adapter && c.adapter.enabled ? "On" : "Off", on: !!(c.adapter && c.adapter.enabled), activate: () => c.toggleBluetooth() },
                 { icon: input && input.audio && input.audio.muted ? "mic-off" : "mic", label: "Microphone", sub: input && input.audio ? (input.audio.muted ? "Muted" : s.label(input)) : "Unavailable", on: !!(input && input.audio && !input.audio.muted), activate: () => s.toggleNode(input) }
             ] },
-            { type: "group", title: "Sound", rows: rows }
+            { type: "tiles", items: [
+                { icon: n.dnd ? "bell-off" : "bell", label: "Do not disturb", sub: n.dnd ? "On" : "Off", on: n.dnd, activate: () => n.setDnd(!n.dnd) },
+                { icon: "coffee", label: "Keep screen on", sub: Inhibitors.idleAwake ? "On" : "Off", on: Inhibitors.idleAwake, activate: () => Inhibitors.setIdleAwake(!Inhibitors.idleAwake) },
+                { icon: profileIcons[PowerProfiles.profile] || "scale", label: "Power profile", sub: profileNames[PowerProfiles.profile] || "", on: PowerProfiles.profile !== PowerProfile.Balanced,
+                  activate: () => { var i = profiles.indexOf(PowerProfiles.profile); PowerProfiles.profile = profiles[(i + 1) % profiles.length] } }
+            ] },
+            { type: "group", title: "Levels", rows: rows }
         ]
         if (player) blocks.push({ type: "group", title: "Now playing", rows: [{
             id: player.dbusName, icon: "music", title: s.playerLabel(player), sub: player.identity,

@@ -1,7 +1,10 @@
 pragma Singleton
 import QtQuick
+import Quickshell
+import Quickshell.Io
 
-QtObject {
+Singleton {
+    id: root
     // Nord (nordtheme.com) Polar Night: nord0 bg, nord1 elevated, nord2 selection, nord3 lines
     readonly property color bg: "#2e3440"
     readonly property color surface: "#3b4252"
@@ -24,8 +27,24 @@ QtObject {
         .find(f => Qt.fontFamilies().indexOf(f) !== -1) || "monospace"
 
     // Single scaling knob. Every font size / row height / margin / radius in
-    // the widget routes through s(px). Change this one number (e.g. to 1.25)
-    // to rescale the whole UI -- nothing else should need editing.
-    readonly property real scale: 1.5
+    // the widget routes through s(px). Set from the panel's Appearance section,
+    // stored in ~/.config/quickshell/appearance.json; 1.5 when unset.
+    readonly property real scale: fileScale > 0 ? fileScale : 1.5
     function s(px) { return Math.round(px * scale) }
+
+    property real fileScale: 0
+    function parseScale(text) { try { var v = Number(JSON.parse(text).scale); return v >= 0.5 && v <= 3 ? v : 0 } catch (e) { return 0 } }
+    function setScale(value) { fileScale = value; settingsFile.setText(JSON.stringify({ scale: value }, null, 2) + "\n") }
+    // blockLoading + the read in onCompleted give widgets the stored scale on
+    // their first layout; an async load would resize everything just after start.
+    FileView {
+        id: settingsFile
+        path: Quickshell.env("HOME") + "/.config/quickshell/appearance.json"
+        blockLoading: true
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: root.fileScale = root.parseScale(text())
+    }
+    Component.onCompleted: fileScale = parseScale(settingsFile.text())
 }

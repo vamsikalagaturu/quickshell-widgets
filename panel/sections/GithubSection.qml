@@ -9,6 +9,7 @@ UI.SectionPage {
     property string markAllSnapshot: ""
     property string tab: ""
     property bool showAll: false
+    property bool settingsOpen: false
     readonly property int listCap: 5
 
     function age(value) {
@@ -20,7 +21,7 @@ UI.SectionPage {
         if (minutes < 1440) return Math.floor(minutes / 60) + "h"
         return Math.floor(minutes / 1440) + "d"
     }
-    function open(url) { service.openUrl(url); closeRequested() }
+    function open(url) { service.openUrl(url); dismissRequested() }
     function markAll() {
         if (markAllSnapshot) {
             var snapshot = markAllSnapshot
@@ -38,10 +39,33 @@ UI.SectionPage {
         function onNotificationsRevisionChanged() { root.markAllSnapshot = ""; confirmTimer.stop() }
     }
     function selectTab(t) { if (tab !== t) { tab = t; showAll = false; reset(); scrollToTop() } }
+    function showSettings(open) { settingsOpen = open; reset(); scrollToTop() }
+    escapeHandler: () => { if (!settingsOpen) return false; showSettings(false); return true }
 
-    readonly property var failingPrs: service.myPullRequests.filter(pr => service.isBrokenCheck(String(pr.checks || "")))
-    readonly property string urgentTab: service.reviewRequests.length ? "reviews" : failingPrs.length ? "prs"
-                                      : service.failedActions.length ? "ci" : service.notifications.length ? "inbox" : "prs"
+    readonly property var availableOrgs: {
+        var owners = ({})
+        if (service.login) owners[service.login] = true
+        var lists = [service.repositories.map(r => r.nameWithOwner), service.myPullRequests, service.reviewRequests,
+                     service.failedActions, service.notifications, service.assignedIssues]
+        for (var list of lists)
+            for (var item of list) {
+                var owner = ownerOf(item)
+                if (owner) owners[owner] = true
+            }
+        for (var org of service.excludedOrgs) owners[org] = true
+        return Object.keys(owners).sort()
+    }
+    function ownerOf(item) { return String(typeof item === "string" ? item : item.repository || item.nameWithOwner || "").split("/")[0] }
+    function kept(list) { return list.filter(item => service.excludedOrgs.indexOf(ownerOf(item)) < 0) }
+
+    readonly property var myPrs: kept(service.myPullRequests)
+    readonly property var reviewList: kept(service.reviewRequests)
+    readonly property var ciList: kept(service.failedActions)
+    readonly property var inboxList: kept(service.notifications)
+    readonly property var issueList: kept(service.assignedIssues)
+    readonly property var failingPrs: myPrs.filter(pr => service.isBrokenCheck(String(pr.checks || "")))
+    readonly property string urgentTab: reviewList.length ? "reviews" : failingPrs.length ? "prs"
+                                      : ciList.length ? "ci" : inboxList.length ? "inbox" : "prs"
     readonly property string shownTab: tab || urgentTab
 
     function checkRank(pr) {
@@ -92,11 +116,23 @@ UI.SectionPage {
     }
 
     blocks: {
-        var prs = service.myPullRequests.slice().sort((a, b) => checkRank(a) - checkRank(b)).map(prRow)
-        var reviews = service.reviewRequests.map(reviewRow)
-        var ci = service.failedActions.map(ciRow)
-        var inbox = service.notifications.map(notificationRow)
-        var issues = service.assignedIssues.map(issueRow)
+        if (settingsOpen) {
+            var orgRows = availableOrgs.map(org => ({
+                id: "org:" + org, icon: "globe", title: org,
+                sub: service.excludedOrgs.indexOf(org) >= 0 ? "Excluded" : "Included",
+                trail: "toggle", on: service.excludedOrgs.indexOf(org) < 0,
+                toggle: () => service.toggleOrgExcluded(org)
+            }))
+            if (!orgRows.length) orgRows = [{ title: "No organisations seen yet", sub: "Refresh GitHub to load them", trail: "none" }]
+            return [{ type: "hero", icon: "settings", title: "Organisations", sub: "Hidden organisations drop out of every list and count",
+                      onBack: () => root.showSettings(false) },
+                    { type: "group", title: "Show items from", rows: orgRows }]
+        }
+        var prs = myPrs.slice().sort((a, b) => checkRank(a) - checkRank(b)).map(prRow)
+        var reviews = reviewList.map(reviewRow)
+        var ci = ciList.map(ciRow)
+        var inbox = inboxList.map(notificationRow)
+        var issues = issueList.map(issueRow)
         var running = service.actions.length
         var t = shownTab
         var updated = age(service.fetchedAt)
@@ -106,14 +142,15 @@ UI.SectionPage {
             noteTone: service.state === "error" ? "danger" : "",
             action: service.loading ? "Refreshing…" : "Refresh", busy: service.loading,
             onAction: () => { if (!service.loading) service.refresh() },
+            onSettings: () => root.showSettings(true),
             items: [
                 { icon: "eye", label: "Reviews", value: reviews.length, sub: reviews.length ? "waiting on you" : "none waiting",
                   tone: reviews.length ? "warn" : "", on: t === "reviews", activate: () => root.selectTab("reviews") },
-                { icon: "git-pull-request", label: "My PRs", value: service.myPullRequestsTotal,
+                { icon: "git-pull-request", label: "My PRs", value: service.excludedOrgs.length ? prs.length : service.myPullRequestsTotal,
                   sub: failingPrs.length ? failingPrs.length + " failing" : "all green",
                   tone: failingPrs.length ? "danger" : "", on: t === "prs", activate: () => root.selectTab("prs") },
                 { icon: "circle-alert", label: "CI failing", value: ci.length,
-                  sub: ci.length ? String(service.failedActions[0].repository || "") : running ? running + " running" : "nothing failing",
+                  sub: ci.length ? String(ciList[0].repository || "") : running ? running + " running" : "nothing failing",
                   tone: ci.length ? "danger" : "", on: t === "ci", activate: () => root.selectTab("ci") },
                 { icon: "bell", label: "Inbox", value: inbox.length + issues.length,
                   sub: inbox.length + " unread" + (issues.length ? " · " + issues.length + " issues" : ""),

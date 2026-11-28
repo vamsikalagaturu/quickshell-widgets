@@ -24,8 +24,6 @@ Popup {
     implicitWidth: Theme.s(320)
     implicitHeight: col.implicitHeight + Theme.s(32)
 
-    property bool lidAwake: false
-    property bool idleAwake: false
     property int selection: 0
     property string filterText: ""
 
@@ -54,7 +52,7 @@ Popup {
         win.filterText = ""
         query.text = ""
         query.forceActiveFocus()
-        inhibitCheckProc.running = true
+        Inhibitors.refresh()
     }
 
     function close() {
@@ -68,49 +66,13 @@ Popup {
         win.selection = (win.selection + delta + filtered.length) % filtered.length
     }
 
-    // ---- idle / lid inhibitors -------------------------------------------
-    // Both are the same trick: a systemd-inhibit process held open for as
-    // long as the toggle is on. Releasing (running: false) drops the lock
-    // immediately, so there is no separate "off" command.
-    //
-    // --what=idle is what stops the screen going away: hypridle's listeners
-    // (notify at 9min, loginctl lock-session at 10min) honour logind idle
-    // inhibitors unless general:ignore_systemd_inhibit is set, and it isn't.
-    //
-    // The two --who strings must not be prefixes of each other -- the check
-    // below is a substring match on `systemd-inhibit --list`.
-    readonly property string lidWho: "quickshell-powermenu-lid"
-    readonly property string idleWho: "quickshell-powermenu-idle"
-
-    function setLidAwake(on) {
-        win.lidAwake = on
-        lidProc.running = false
-        if (!on) return
-        lidProc.command = ["systemd-inhibit",
-            "--what=handle-lid-switch", "--who=" + win.lidWho,
-            "--why=stay awake with lid closed", "--mode=block",
-            "sleep", "infinity"]
-        lidProc.running = true
-    }
-
-    function setIdleAwake(on) {
-        win.idleAwake = on
-        idleProc.running = false
-        if (!on) return
-        idleProc.command = ["systemd-inhibit",
-            "--what=idle", "--who=" + win.idleWho,
-            "--why=keep the screen on", "--mode=block",
-            "sleep", "infinity"]
-        idleProc.running = true
-    }
-
     function toggleAt(it) {
-        if (it.id === "lid") setLidAwake(!win.lidAwake)
-        else setIdleAwake(!win.idleAwake)
+        if (it.id === "lid") Inhibitors.setLidAwake(!Inhibitors.lidAwake)
+        else Inhibitors.setIdleAwake(!Inhibitors.idleAwake)
     }
 
     function toggleState(it) {
-        return it.id === "lid" ? win.lidAwake : win.idleAwake
+        return it.id === "lid" ? Inhibitors.lidAwake : Inhibitors.idleAwake
     }
 
     // One row that cycles rather than three that mostly sit unused. Machines
@@ -136,23 +98,7 @@ Popup {
     }
 
     Process { id: actionProc }
-    Process { id: lidProc }
-    Process { id: idleProc }
     Process { id: notifyProc }
-
-    // Re-derive state on open instead of persisting it: the widget process
-    // outlives lock/suspend/reboot cycles, but re-checking is one cheap call
-    // and survives a `hyprctl reload` or manual `pkill systemd-inhibit` too.
-    Process {
-        id: inhibitCheckProc
-        command: ["systemd-inhibit", "--list", "--no-pager"]
-        stdout: StdioCollector { id: inhibitCheckOut }
-        onExited: code => {
-            var t = code === 0 ? inhibitCheckOut.text : ""
-            win.lidAwake = t.indexOf(win.lidWho) !== -1
-            win.idleAwake = t.indexOf(win.idleWho) !== -1
-        }
-    }
 
     // ---- battery watchdog -------------------------------------------------
     // Warn at <15%, suspend at <10% so the session survives a flat battery.

@@ -25,13 +25,17 @@ UI.SectionPage {
     function openSettings(uuid) {
         if (!uuid) return
         pskNetwork = null
+        mainTab = activeTab
         editUuid = uuid
+        currentTab = ""
         editor.open(uuid)
         reset()
         Qt.callLater(scrollToTop)
     }
+    property string mainTab: ""
     function closeSettings() {
         editUuid = ""
+        currentTab = mainTab
         reset()
         Qt.callLater(scrollToTop)
     }
@@ -78,7 +82,7 @@ UI.SectionPage {
 
         var wifiRows = []
         var allNets = !!query.trim() || wifiShowAll
-        var mainNets = s.networks.filter(n => n.connected || n === pskNetwork || !!wifiUuid(n))
+        var mainNets = topList(s.networks, n => n.connected || n === pskNetwork || !!wifiUuid(n))
         var otherNets = s.networks.length - mainNets.length
         for (var n of allNets ? s.networks : mainNets) {
             var detail = s.scanBySsid[n.name]
@@ -103,7 +107,7 @@ UI.SectionPage {
                                   () => root.wifiShowAll = !root.wifiShowAll))
         if (!wifiRows.length) wifiRows.push({ title: wifi ? (s.wifiEnabled ? "No networks found" : "Wi-Fi is off") : "No Wi-Fi device", trail: "none" })
 
-        var mainDevs = s.devices.filter(d => d.connected || d.paired || d.bonded)
+        var mainDevs = topList(s.devices, d => d.connected || d.paired || d.bonded)
         var otherDevs = s.devices.length - mainDevs.length
         var btRows = (!!query.trim() || btShowAll ? s.devices : mainDevs).map(d => ({ id: "bt-" + d.address, icon: "bluetooth", title: d.name || d.deviceName || d.address,
             sub: (d.connected ? "Connected" : d.paired || d.bonded ? "Paired" : "Available") + (d.batteryAvailable ? " · battery " + Math.round(d.battery * 100) + "%" : ""),
@@ -119,7 +123,20 @@ UI.SectionPage {
             details: s.ethConn ? () => root.openSettings(s.ethConn.uuid) : undefined }]
         if (wired) wiredRows.push({ icon: "refresh-cw", title: "Autoconnect", trail: "toggle", on: wired.autoconnect, toggle: () => s.toggleAutoconnect() })
 
+        var vpnRows = s.vpns.map(v => ({ id: "vpn-" + v.uuid, icon: v.active ? "shield-check" : "shield", title: v.name,
+            sub: (v.type === "wireguard" ? "WireGuard" : "VPN") + (s.vpnBusy === v.uuid ? " · working…" : v.active ? " · Connected" : ""),
+            active: v.active, trail: v.active ? "chip" : "value", value: v.active ? "Disconnect" : "Connect", tone: "ok",
+            activate: () => { if (!s.vpnBusy) s.toggleVpn(v) } }))
+        if (s.vpnError) vpnRows.push({ title: "VPN failed", sub: s.vpnError, subTone: "danger", trail: "none" })
+
         var cur = currentUuid()
+        var tabs = [
+            { id: "wifi", label: "Wi-Fi", icon: "wifi" },
+            { id: "bluetooth", label: "Bluetooth", icon: "bluetooth" },
+            { id: "wired", label: "Wired", icon: "ethernet-port" }
+        ]
+        if (s.vpns.length) tabs.push({ id: "vpn", label: "VPN", icon: "shield" })
+        tabs.push({ id: "speed", label: "Speed test", icon: "gauge" })
         return [
             { type: "hero", icon: net ? "wifi" : "ethernet-port",
               title: net ? "Connected to " + net.name : wired && wired.connected ? "Connected to " + wired.name : "Not connected",
@@ -127,15 +144,17 @@ UI.SectionPage {
               facts: connectionFacts(), expanded: root.heroExpanded,
               onToggle: () => root.heroExpanded = !root.heroExpanded,
               onDetails: cur ? () => root.openSettings(cur) : undefined },
-            { type: "group", title: "Wi-Fi", toggle: s.wifiEnabled, onToggled: () => s.toggleWifi(), rows: wifiRows,
+            { type: "tabs", items: tabs },
+            { type: "group", tab: "wifi", title: "Wi-Fi", toggle: s.wifiEnabled, onToggled: () => s.toggleWifi(), rows: wifiRows,
               action: s.wifiEnabled ? (s.wifiRescanning ? "Scanning…" : "Rescan") : "", actionBusy: s.wifiRescanning,
               onAction: () => { if (!s.wifiRescanning) s.rescanWifi() } },
-            { type: "group", title: "Bluetooth", toggle: !!(s.adapter && s.adapter.enabled), onToggled: () => s.toggleBluetooth(), rows: btRows,
+            { type: "group", tab: "bluetooth", title: "Bluetooth", toggle: !!(s.adapter && s.adapter.enabled), onToggled: () => s.toggleBluetooth(), rows: btRows,
               action: s.adapter && s.adapter.enabled ? (s.adapter.discovering ? "Stop scan" : "Scan") : "",
               busy: !!(s.adapter && s.adapter.discovering),
               onAction: () => s.toggleBluetoothScan() },
-            { type: "group", title: "Wired", rows: wiredRows }
-        ].concat(speedBlocks())
+            { type: "group", tab: "wired", title: "Wired", rows: wiredRows },
+            { type: "group", tab: "vpn", title: "VPN", rows: vpnRows }
+        ].concat(speedBlocks().map(b => Object.assign(b, { tab: "speed" })))
     }
 
     property bool heroExpanded: false
@@ -145,6 +164,16 @@ UI.SectionPage {
     }
     property bool wifiShowAll: false
     property bool btShowAll: false
+
+    // Pinned items first, then the list's own order (strongest signal first) up to five.
+    function topList(list, pinned) {
+        var top = list.filter(pinned)
+        for (var item of list) {
+            if (top.length >= 5) break
+            if (top.indexOf(item) < 0) top.push(item)
+        }
+        return list.filter(item => top.indexOf(item) >= 0)
+    }
 
     function moreRow(id, open, label, toggle) {
         return { id: id, icon: open ? "chevron-up" : "chevron-down", title: open ? "Show fewer" : label,
@@ -209,23 +238,22 @@ UI.SectionPage {
             return [{ type: "hero", icon: "refresh-cw", title: "Loading connection…", sub: "", onBack: back }]
         var chips = []
         if (c.eap) chips.push({ label: "EAP read-only", tone: "warn" })
+        if (e.applyError) chips.push({ label: "Apply failed", tone: "danger" })
+        else if (e.applyOk) chips.push({ label: "Applied", tone: "ok" })
         var out = [{ type: "hero", icon: c.type === "wifi" ? "wifi" : "ethernet-port", title: c.name || "Connection",
-                     sub: [c.type === "wifi" ? "Wi-Fi" : "Ethernet", c.device, c.uuid].filter(x => !!x).join(" · "), chips: chips,
-                     onBack: back }]
+                     sub: e.applyError || [c.type === "wifi" ? "Wi-Fi" : "Ethernet", c.device].filter(x => !!x).join(" · "),
+                     chips: chips, onBack: back,
+                     button: { label: e.applying ? "Applying…" : "Apply", busy: e.applying, onClick: () => e.doApply() } }]
         var groups = {}, order = []
         for (var item of e.editItems) {
-            if (item.group === "reactivate" || item.group === "action") continue
-            if (!groups[item.group]) { groups[item.group] = []; order.push(item.group) }
-            groups[item.group].push(settingRow(item))
+            if (item.group === "action") continue
+            var g = item.group === "reactivate" ? "conn" : item.group
+            if (!groups[g]) { groups[g] = []; order.push(g) }
+            groups[g].push(settingRow(item))
         }
-        order.forEach(g => out.push({ type: "group", title: e.groupLabel(g), rows: groups[g] }))
-        var reactivate = e.editItems.find(i => i.group === "reactivate")
-        out.push({ type: "group", title: "Apply", rows: [
-            settingRow(reactivate),
-            { id: "apply", icon: "check", title: e.applying ? "Applying…" : e.applyError ? "Apply failed" : e.applyOk ? "Applied" : "Apply changes",
-              sub: e.applyError || "Writes the settings to NetworkManager", subTone: e.applyError ? "danger" : "",
-              trail: "button", value: "Apply", busy: e.applying, activate: () => e.doApply() }
-        ] })
+        var labels = { conn: "Connection", ipv4: "IPv4", ipv6: "IPv6", link: "Link", wifi: "Wi-Fi" }
+        out.push({ type: "tabs", items: order.map(g => ({ id: "set-" + g, label: labels[g] || g })) })
+        order.forEach(g => out.push({ type: "group", tab: "set-" + g, title: e.groupLabel(g), rows: groups[g] }))
         return out
     }
 

@@ -60,7 +60,33 @@ Singleton {
     }
     function refreshActive() { if (!activeProc.running) activeProc.running = true }
     function refreshConns() { if (!connsProc.running) connsProc.running = true }
-    onActiveChanged: if (active) { refreshScan(); refreshActive(); refreshConns() }
+    onActiveChanged: if (active) { refreshScan(); refreshActive(); refreshConns(); refreshVpns() }
+    Component.onCompleted: { refreshScan(); refreshActive(); refreshConns(); refreshVpns() }
+
+    property var vpns: []
+    property string vpnBusy: ""
+    function refreshVpns() { if (!vpnProc.running) vpnProc.running = true }
+    function toggleVpn(v) {
+        vpnBusy = v.uuid
+        vpnToggleProc.exec(["nmcli", "connection", v.active ? "down" : "up", "uuid", v.uuid])
+    }
+    Process {
+        id: vpnProc
+        command: ["nmcli", "-g", "NAME,UUID,TYPE,ACTIVE", "connection", "show"]
+        stdout: StdioCollector {
+            id: vpnOut
+            // nmcli -g escapes ':' inside a field as '\:'.
+            onStreamFinished: service.vpns = vpnOut.text.split("\n").map(line => line.split(/(?<!\\):/).map(f => f.replace(/\\:/g, ":")))
+                .filter(f => f.length >= 4 && (f[2] === "vpn" || f[2] === "wireguard"))
+                .map(f => ({ name: f[0], uuid: f[1], type: f[2], active: f[3] === "yes" }))
+        }
+    }
+    Process {
+        id: vpnToggleProc
+        stderr: StdioCollector { id: vpnErr }
+        onExited: code => { service.vpnBusy = ""; service.vpnError = code ? vpnErr.text.trim() : ""; service.refreshVpns() }
+    }
+    property string vpnError: ""
     Binding { target: service.wifiDevice; property: "scannerEnabled"; value: service.active; when: service.wifiDevice !== null }
     Connections { target: service.wifiDevice; function onConnectedChanged() { Qt.callLater(service.refreshActive) } function onStateChanged() { Qt.callLater(service.refreshActive) } }
     Connections { target: service.wiredDevice; function onConnectedChanged() { Qt.callLater(service.refreshActive) } function onStateChanged() { Qt.callLater(service.refreshActive) } }

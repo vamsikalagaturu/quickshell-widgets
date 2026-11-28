@@ -8,7 +8,7 @@ Hyprland/Quickshell widgets, all loaded by one quickshell process from the root 
 | `launcher/` | SUPER + D | app launcher (replaces walker) |
 | `clipboard/` | SUPER + C | clipboard history picker |
 | `powermenu/` | SUPER + Escape | power menu |
-| `panel/` | SUPER + S; waybar network/bluetooth/volume clicks open it at that section (`quickshell ipc call panel toggle <section>`) | searchable control panel: Overview, Connectivity, Volume, Wallpaper, AI Usage, GitHub, Ports |
+| `panel/` | SUPER + S; waybar network/bluetooth/volume clicks open it at that section (`quickshell ipc call panel toggle <section>`) | searchable control panel: Overview, Connectivity, Volume, Displays, Power, Appearance, Wallpaper, AI Usage, GitHub, Ports |
 | `osd/` | media keys | volume / mic / brightness on-screen display |
 | `calendar/` | click waybar's clock | month calendar above the clock; ‹ › or h/l month, k/j year, t today |
 | `keybinds/` | SUPER + Shift + K | searchable list of the live Hyprland binds (`hyprctl binds -j`) |

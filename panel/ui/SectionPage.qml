@@ -8,15 +8,36 @@ Column {
     property int selectedIndex: -1
     property var pendingMatch: null
     signal closeRequested()
+    signal dismissRequested()
     signal ensureVisible(var item)
     signal scrollToTop()
     spacing: Theme.s(16)
     function hit(value) { return String(value || "").toLowerCase().indexOf(query.trim().toLowerCase()) >= 0 }
+    property string currentTab: ""
+    readonly property var tabItems: { var t = blocks.find(b => b.type === "tabs"); return t ? t.items || [] : [] }
+    readonly property string activeTab: tabItems.some(i => i.id === currentTab) ? currentTab : tabItems.length ? tabItems[0].id : ""
+    function selectTab(id) {
+        if (id === activeTab) return
+        currentTab = id
+        reset()
+        scrollToTop()
+    }
+    function stepTab(delta) {
+        if (!tabItems.length) return false
+        var i = tabItems.findIndex(t => t.id === activeTab)
+        selectTab(tabItems[(i + delta + tabItems.length) % tabItems.length].id)
+        return true
+    }
     readonly property var filteredBlocks: {
         var q = query.trim()
         var all = !q || hit(sectionName)
         var out = []
         for (var b of blocks) {
+            if (b.type === "tabs") {
+                if (!q) out.push(Object.assign({}, b, { current: activeTab }))
+                continue
+            }
+            if (!q && b.tab && b.tab !== activeTab) continue
             if (b.type === "group") {
                 var rows = (b.rows || []).filter(r => all || hit(b.title) || hit(r.title) || hit(r.sub))
                 if (rows.length) out.push(Object.assign({}, b, { rows: rows }))
@@ -29,7 +50,7 @@ Column {
     readonly property var entries: {
         var result = []
         filteredBlocks.forEach((b, bi) => {
-            var items = b.type === "group" ? b.rows : (b.type === "tiles" || b.type === "thumbs" ? b.items : [])
+            var items = b.type === "group" ? b.rows : (b.type === "tiles" || b.type === "thumbs" || b.type === "tabs" ? b.items : [])
             ;(items || []).forEach((item, ii) => result.push({ block: bi, index: ii, item: item, spec: b }))
         })
         return result
@@ -51,7 +72,11 @@ Column {
         selectedIndex = entries.findIndex(e => e.block === b && e.index === i)
         if (item) ensureVisible(item)
     }
-    function activateItem(block, item) { if (item.activate) item.activate(); else if (block.onActivate) block.onActivate(item) }
+    function activateItem(block, item) {
+        if (block.type === "tabs") selectTab(item.id)
+        else if (item.activate) item.activate()
+        else if (block.onActivate) block.onActivate(item)
+    }
     function selectedTarget() {
         if (selectedIndex < 0 || selectedIndex >= entries.length) return null
         var e = entries[selectedIndex], loader = blockRepeater.itemAt(e.block)
@@ -66,6 +91,7 @@ Column {
     function handleKey(event) {
         var k = event.key
         if (k === Qt.Key_Escape && escapeHandler && escapeHandler()) return true
+        if (event.text === "[" || event.text === "]") return stepTab(event.text === "]" ? 1 : -1)
         if (event.text === "e") {
             var sel = selectedIndex >= 0 && selectedIndex < entries.length ? entries[selectedIndex].item : null
             if (sel && sel.details) { sel.details(); return true }
@@ -87,6 +113,7 @@ Column {
             else return false
             return true
         }
+        if (event.text === "m" && item.toggleMute) { item.toggleMute(); return true }
         if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
             if (item.trail === "field") { var row = selectedTarget(); return !!row && row.beginEdit() }
             if (item.trail === "toggle" && item.toggle) item.toggle()
@@ -104,7 +131,7 @@ Column {
             readonly property var modelData: root.filteredBlocks[index]
             required property int index
             width: root.width
-            sourceComponent: ({ group: groupComponent, hero: heroComponent, tiles: tilesComponent, stats: statsComponent, thumbs: thumbsComponent })[modelData.type]
+            sourceComponent: ({ group: groupComponent, hero: heroComponent, tiles: tilesComponent, stats: statsComponent, thumbs: thumbsComponent, tabs: tabsComponent })[modelData.type]
         }
     }
     Component { id: groupComponent; Group { b: parent.modelData; blockIndex: parent.index; page: root } }
@@ -112,4 +139,5 @@ Column {
     Component { id: tilesComponent; Tiles { b: parent.modelData; blockIndex: parent.index; page: root } }
     Component { id: statsComponent; Stats { b: parent.modelData } }
     Component { id: thumbsComponent; Thumbs { b: parent.modelData; blockIndex: parent.index; page: root } }
+    Component { id: tabsComponent; Tabs { b: parent.modelData; blockIndex: parent.index; page: root } }
 }

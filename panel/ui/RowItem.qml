@@ -63,7 +63,8 @@ Item {
         anchors.right: settingsButton.visible ? settingsButton.left : parent.right
         anchors.rightMargin: settingsButton.visible ? Theme.s(4) : Theme.s(14)
         anchors.verticalCenter: parent.verticalCenter
-        width: root.r.trail === "slider" || root.r.trail === "field" ? Theme.s(260)
+        width: root.r.trail === "slider" ? Theme.s(root.r.muted !== undefined ? 298 : 260)
+             : root.r.trail === "field" ? Theme.s(260)
              : root.r.trail === "choice" ? Theme.s(170)
              : root.r.trail === "buttons" ? (root.r.buttons || []).length * Theme.s(32) : Theme.s(110)
         height: Theme.s(30)
@@ -95,13 +96,13 @@ Item {
         }
         Row {
             visible: root.r.trail === "choice"; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.s(4)
-            IconButton { icon: "chevron-left"; onClicked: { root.selectedByMouse(); if (root.r.adjust) root.r.adjust(-1) } }
+            spacing: Theme.s(2)
+            IconButton { width: Theme.s(22); height: Theme.s(26); icon: "chevron-left"; onClicked: { root.selectedByMouse(); if (root.r.adjust) root.r.adjust(-1) } }
             Text {
-                width: Theme.s(98); horizontalAlignment: Text.AlignHCenter; anchors.verticalCenter: parent.verticalCenter
-                elide: Text.ElideRight; text: root.r.value || ""; font.pixelSize: Theme.s(11); color: Theme.text
+                horizontalAlignment: Text.AlignHCenter; anchors.verticalCenter: parent.verticalCenter
+                text: root.r.value || ""; font.pixelSize: Theme.s(11); color: Theme.text
             }
-            IconButton { icon: "chevron-right"; onClicked: { root.selectedByMouse(); if (root.r.adjust) root.r.adjust(1) } }
+            IconButton { width: Theme.s(22); height: Theme.s(26); icon: "chevron-right"; onClicked: { root.selectedByMouse(); if (root.r.adjust) root.r.adjust(1) } }
         }
         Rectangle {
             visible: root.r.trail === "field"; anchors.fill: parent
@@ -135,7 +136,16 @@ Item {
         }
         Item {
             visible: root.r.trail === "slider"; anchors.fill: parent
-            Slider { anchors.left: parent.left; anchors.right: pct.left; anchors.rightMargin: Theme.s(10); anchors.verticalCenter: parent.verticalCenter; level: root.r.level || 0; onMoved: v => { root.selectedByMouse(); if (root.r.setLevel) root.r.setLevel(v) } }
+            IconButton {
+                id: muteButton
+                visible: root.r.muted !== undefined
+                anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                width: visible ? Theme.s(30) : 0
+                icon: root.r.muteIcon || (root.r.muted ? "volume-x" : "volume-2")
+                tint: root.r.muted ? Theme.warn : Theme.dim
+                onClicked: { root.selectedByMouse(); if (root.r.toggleMute) root.r.toggleMute() }
+            }
+            Slider { opacity: root.r.muted ? 0.45 : 1; anchors.left: muteButton.right; anchors.leftMargin: muteButton.visible ? Theme.s(8) : 0; anchors.right: pct.left; anchors.rightMargin: Theme.s(10); anchors.verticalCenter: parent.verticalCenter; level: root.r.level || 0; onMoved: v => { root.selectedByMouse(); if (root.r.setLevel) root.r.setLevel(v) } }
             Text { id: pct; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: Theme.s(34); horizontalAlignment: Text.AlignRight; text: Math.round((root.r.level || 0) * 100) + "%"; font.family: Theme.mono; font.pixelSize: Theme.s(11); color: Theme.muted }
         }
     }

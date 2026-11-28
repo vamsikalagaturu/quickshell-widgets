@@ -13,17 +13,18 @@ UI.SectionPage {
             let record = { kind: kind, node: node }
             let active = Volume.VolumeService.isDefault(record)
             let muted = node.audio.muted
+            let input = kind === "source" || kind === "recstream"
             rows.push({
-                id: kind + node.id, icon: kind === "source" || kind === "recstream" ? (muted ? "mic-off" : "mic") : (muted ? "volume-x" : "volume-2"),
-                title: Volume.VolumeService.label(node), sub: (active ? "Default · " : "") + (muted ? "Muted" : (kind === "stream" ? "Playback" : kind === "recstream" ? "Recording" : "Audio device")),
+                id: kind + node.id, icon: input ? (muted ? "mic-off" : "mic") : (muted ? "volume-x" : "volume-2"),
+                title: Volume.VolumeService.label(node),
+                sub: (active ? "Default · " : "") + (muted ? "Muted" : (kind === "stream" ? "Playback" : kind === "recstream" ? "Recording" : "Audio device")),
                 active: active, trail: "slider", level: node.audio.volume,
+                muted: muted, muteIcon: input ? (muted ? "mic-off" : "mic") : (muted ? "volume-x" : "volume-2"),
+                toggleMute: () => Volume.VolumeService.toggleNode(node),
                 activate: () => Volume.VolumeService.makeDefault(record),
                 setLevel: v => Volume.VolumeService.setVolume(record, v),
                 adjust: d => Volume.VolumeService.adjustNode(node, d * 0.05)
             })
-            rows.push({ id: kind + node.id + "mute", icon: muted ? "volume-x" : "volume-2", title: (muted ? "Unmute " : "Mute ") + Volume.VolumeService.label(node),
-                trail: "buttons", buttons: [{ icon: muted ? "volume-x" : "volume-2", action: "mute" }],
-                activate: () => Volume.VolumeService.toggleNode(node), button: () => Volume.VolumeService.toggleNode(node) })
         }
         return rows
     }
@@ -42,16 +43,23 @@ UI.SectionPage {
             adjust: d => s.playerAction(p, d < 0 ? "previous" : "next"),
             button: action => s.playerAction(p, action)
         }))
-        var pending = s.pendingProfile
         var profiles = s.cards.map(c => ({
             id: c.name, icon: c.bluetooth ? "bluetooth" : "speaker", title: c.label,
-            sub: s.profileLabel(c) + (pending[c.name] ? " · Press Enter to apply" : ""), trail: "value", value: "Change",
-            adjust: d => s.cycleProfile(c, d), activate: () => s.applyProfile(c)
+            sub: "Profile", trail: "choice", value: s.profileLabel(c),
+            adjust: d => { s.cycleProfile(c, d); s.applyProfile(c) }
         }))
-        return [ { type: "group", title: "Output", rows: output },
-                 { type: "group", title: "Input", rows: input },
-                 { type: "group", title: "Apps", rows: apps },
-                 { type: "group", title: "Now playing", rows: players },
-                 { type: "group", title: "Profiles", rows: profiles } ]
+        var none = text => [{ title: text, trail: "none" }]
+        return [
+            { type: "tabs", items: [
+                { id: "devices", label: "Devices", icon: "speaker" },
+                { id: "apps", label: "Apps", icon: "layers", count: apps.length },
+                { id: "playing", label: "Playing", icon: "music", count: players.length },
+                { id: "profiles", label: "Profiles", icon: "settings" } ] },
+            { type: "group", tab: "devices", title: "Output", rows: output.length ? output : none("No output devices") },
+            { type: "group", tab: "devices", title: "Input", rows: input.length ? input : none("No input devices") },
+            { type: "group", tab: "apps", title: "Apps", rows: apps.length ? apps : none("Nothing is playing or recording") },
+            { type: "group", tab: "playing", title: "Now playing", rows: players.length ? players : none("No media players") },
+            { type: "group", tab: "profiles", title: "Card profiles", rows: profiles.length ? profiles : none("No sound cards") }
+        ]
     }
 }

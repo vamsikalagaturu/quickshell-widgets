@@ -37,6 +37,15 @@ Rectangle {
         }
         Row { id: chips; anchors.right: expander.left; anchors.rightMargin: Theme.s(12); anchors.verticalCenter: parent.verticalCenter; spacing: Theme.s(6)
             Repeater { model: root.b.chips || []; Chip { required property var modelData; label: modelData.label || ""; tint: modelData.tone === "ok" ? Theme.ok : modelData.tone === "warn" ? Theme.warn : modelData.tone === "danger" ? Theme.danger : Theme.accent } }
+            Rectangle {
+                visible: !!root.b.button
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(Theme.s(84), heroButtonText.implicitWidth + Theme.s(28)); height: Theme.s(30); radius: Theme.s(8)
+                color: root.b.button && root.b.button.busy ? Theme.surfaceAlt : heroButtonHover.hovered ? Theme.accent : Theme.accentDim
+                Text { id: heroButtonText; anchors.centerIn: parent; text: root.b.button ? root.b.button.label : ""; font.pixelSize: Theme.s(11); font.bold: true; color: Theme.text }
+                HoverHandler { id: heroButtonHover }
+                MouseArea { anchors.fill: parent; enabled: !!root.b.button && !root.b.button.busy; cursorShape: Qt.PointingHandCursor; onClicked: root.b.button.onClick() }
+            }
         }
         Icon {
             id: expander

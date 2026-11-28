@@ -22,7 +22,8 @@ Singleton {
     // Transport for whatever is actually playing. The per-app stream rows above
     // already carry app volume, so these rows carry title/artist instead.
     readonly property var players: {
-        var all = Mpris.players.values.filter(p => p.canControl)
+        // playerctld proxies the most recently active player: a mirror, not a player.
+        var all = Mpris.players.values.filter(p => p.canControl && p.dbusName !== "org.mpris.MediaPlayer2.playerctld")
         // VLC registers both `…MediaPlayer2.vlc` and `….vlc.instance987498`:
         // the same player twice. Drop any name that is a prefix of another.
         // Two Firefox tabs still get a row each -- neither of their instance
