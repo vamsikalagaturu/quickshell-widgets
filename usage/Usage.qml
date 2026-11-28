@@ -16,103 +16,20 @@ PanelWindow {
     aboveWindows: true
     focusable: false
 
-    property var groups: []
-
-    function refresh(fresh) {
-        var args = ["python3", Paths.local(Qt.resolvedUrl("usage.py"))]
-        if (fresh) args.push("--fresh")
-        proc.exec(args)
-    }
-
     implicitWidth: card.implicitWidth
     implicitHeight: card.implicitHeight
 
     Card {
         id: card
-        visible: win.groups.length > 0
-        implicitWidth: content.implicitWidth + Theme.s(24)
-        implicitHeight: content.implicitHeight + Theme.s(18)
+        visible: content.groups.length > 0
+        implicitWidth: content.implicitWidth
+        implicitHeight: content.implicitHeight
         radius: Theme.s(10)
 
-        Column {
+        UsageContent {
             id: content
-            anchors.centerIn: parent
-            spacing: Theme.s(8)
-
-            Repeater {
-                model: win.groups
-                delegate: Column {
-                    spacing: Theme.s(5)
-
-                    Rectangle {
-                        visible: index > 0
-                        width: parent.width
-                        height: 1
-                        color: Theme.line
-                    }
-
-                    Text {
-                        text: modelData.title
-                        font.family: Theme.mono
-                        font.pixelSize: Theme.s(8)
-                        font.bold: true
-                        font.capitalization: Font.AllUppercase
-                        font.letterSpacing: 1.5
-                        color: Theme.muted
-                    }
-
-                    Repeater {
-                        model: modelData.rows
-                        delegate: Row {
-                            spacing: Theme.s(8)
-
-                            Text {
-                                width: Theme.s(16)
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: modelData.label
-                                font.family: Theme.mono
-                                font.pixelSize: Theme.s(9)
-                                color: Theme.dim
-                            }
-
-                            Rectangle {
-                                width: Theme.s(110)
-                                height: Theme.s(5)
-                                radius: height / 2
-                                color: Theme.surface
-                                anchors.verticalCenter: parent.verticalCenter
-
-                                Rectangle {
-                                    width: Math.min(1, (modelData.pct || 0) / 100) * parent.width
-                                    height: parent.height
-                                    radius: height / 2
-                                    color: modelData.pct >= 90 ? Theme.danger : modelData.pct >= 70 ? Theme.warn : Theme.ok
-                                }
-                            }
-
-                            Text {
-                                width: Theme.s(26)
-                                anchors.verticalCenter: parent.verticalCenter
-                                horizontalAlignment: Text.AlignRight
-                                text: modelData.pct + "%"
-                                font.family: Theme.mono
-                                font.pixelSize: Theme.s(9)
-                                font.bold: true
-                                color: Theme.text
-                            }
-
-                            Text {
-                                width: Theme.s(62)
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: modelData.reset || ""
-                                font.family: Theme.mono
-                                font.pixelSize: Theme.s(8)
-                                color: Theme.muted
-                            }
-                        }
-                    }
-                }
-            }
+            anchors.fill: parent
+            onCloseRequested: win.visible = false
         }
     }
 
@@ -127,25 +44,12 @@ PanelWindow {
         }
     }
 
-    Process {
-        id: proc
-        stdout: StdioCollector { id: collector }
-        onExited: (code, status) => {
-            if (code == 0) {
-                try { win.groups = JSON.parse(collector.text.trim()) }
-                catch (e) { win.groups = [] }
-            }
-        }
-    }
-
     Timer {
         id: autoHide
         interval: 5000
         repeat: false
         onTriggered: win.visible = false
     }
-
-    Component.onCompleted: refresh(false)
 
     // Peek for 5 s when quickshell starts, not on every hot reload of a .qml
     // file: the marker holds the pid of the quickshell that already peeked.
@@ -173,7 +77,7 @@ PanelWindow {
             win.visible = !win.visible
             autoHide.stop()
             if (win.visible) {
-                refresh(true)
+                content.refresh(true)
                 autoHide.start()
             }
         }

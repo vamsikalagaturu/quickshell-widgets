@@ -7,19 +7,17 @@ Hyprland/Quickshell widgets, all loaded by one quickshell process from the root 
 | `usage/` | SUPER + ; | Codex (weekly) and Claude Code (5-hour + weekly) usage bars; shows for 5s on startup |
 | `launcher/` | SUPER + D | app launcher (replaces walker) |
 | `clipboard/` | SUPER + C | clipboard history picker |
-| `connectivity/` | SUPER + S | Wi-Fi, wired and Bluetooth panel |
-| `github/` | SUPER + G | GitHub dashboard |
 | `powermenu/` | SUPER + Escape | power menu |
-| `volume/` | SUPER + M | output/input devices and per-app levels |
+| `panel/` | SUPER + S; waybar network/bluetooth/volume clicks open it at that section (`quickshell ipc call panel toggle <section>`) | searchable control panel: Overview, Connectivity, Volume, Wallpaper, AI Usage, GitHub, Ports |
 | `osd/` | media keys | volume / mic / brightness on-screen display |
-| `ports/` | SUPER + P | dev servers listening on your ports |
 | `calendar/` | click waybar's clock | month calendar above the clock; ‹ › or h/l month, k/j year, t today |
 | `keybinds/` | SUPER + Shift + K | searchable list of the live Hyprland binds (`hyprctl binds -j`) |
 | `calc/` | SUPER + Alt + C / SUPER + = | `qalc` calculator; result updates as you type, Enter copies it |
-| `wallpaper/` | SUPER + Shift + W | thumbnail grid of `~/Pictures/wallpapers`, Enter applies with `swww`, Ctrl+R random |
 | `recorder/` | SUPER + F10 / SUPER + Shift + R | screen recorder (`wf-recorder`, NVIDIA NVENC): pick a monitor or region, audio and countdown; a draggable pill with timer, stop and discard (⇄ moves it between screens; drop it on waybar to dock into `group/recorder`); the same key stops |
 
-`common/` holds what they share: `Theme` (Nord Polar Night palette and the `s()` scale), `Popup` (a focusable panel toggled by a global shortcut; widgets override `open()`/`close()`), `Card`, `Toggle`, `ScrollTrack` and `Paths.local()` for scripts next to a QML file. Every widget file imports it with `import "../common"`.
+`common/` holds what they share: `Theme` (Nord Polar Night palette and the `s()` scale), `Popup` (a focusable panel toggled by a global shortcut; widgets override `open()`/`close()`), `Card`, `Toggle`, `ScrollTrack`, `Icon` (Lucide SVGs in `common/icons`) and `Paths.local()` for scripts next to a QML file. Every widget file imports it with `import "../common"`.
+
+`panel/` is the control panel: `ui/` its shared components, `sections/` one page per sidebar entry, and `services/<name>/` the data each page reads (`*Service.qml` singletons and their scripts).
 
 ## Dependencies
 
@@ -41,7 +39,7 @@ Clone the repo and link the root `shell.qml` and every folder into the quickshel
 git clone https://github.com/vamsikalagaturu/quickshell-widgets ~/quickshell-widgets
 mkdir -p ~/.config/quickshell
 ln -s ~/quickshell-widgets/shell.qml ~/.config/quickshell/shell.qml
-for d in common usage launcher clipboard connectivity github powermenu volume osd ports calendar keybinds calc wallpaper recorder; do
+for d in common usage launcher clipboard powermenu osd calendar keybinds calc recorder panel; do
   ln -s ~/quickshell-widgets/$d ~/.config/quickshell/$d
 done
 ```
@@ -88,40 +86,30 @@ hl.bind(mainMod .. " + D", hl.dsp.global("quickshell:toggle-launcher"), desc("ap
 
 Anything else (waybar, scripts) opens a widget with `hyprctl dispatch 'hl.dsp.global("quickshell:toggle-<widget>")'`.
 
+The control panel registers `quickshell:toggle-panel`; bind it to a key of your choice.
+
 Reload: `hyprctl reload`. Verify registration: `hyprctl globalshortcuts`.
 
 ## Notes
 
 - Data is fetched on startup and every time you toggle the widget (**SUPER + ;**); `--fresh` bypasses the Codex 5-min cache in `~/.cache/codex_usage.json`.
 
-## `github/` — GitHub dashboard
+## `panel/services/github/` — GitHub data (panel's GitHub section)
 
-Unread notifications, review requests, your open pull requests (with check state), assigned issues, a repository list (owned + org membership), and your starred repositories. Toggle with **SUPER + G**.
+Unread notifications, review requests, your open pull requests (with check state), assigned issues and failed workflow runs, shown in the panel's GitHub section as four tiles (Reviews, My PRs, CI failing, Inbox) that pick the list below.
 
-`j`/`k` move a cursor across every row (sections, repos, starred, and each section's footer buttons), `Enter` opens/activates the selected one, `m` marks the selected notification read, `M` arms then confirms "mark all read", `/` focuses the always-visible bottom search bar (matches issues/PRs/repos/starred by title or `owner/repo`), `,` or the Settings button opens org-exclusion settings (`Tab` focuses it, `Enter` activates), `r` refreshes, `Esc` closes (or backs out of settings first).
-
-Reopening within 60s of the last successful load shows what's already cached instead of refetching. Actions scanning is off by default (it's the majority of a fetch's cost); repositories are ordered by most recently updated with no user-facing sort. Excluded orgs (Settings) persist to `~/.config/quickshell/github-excluded-orgs.json`, alongside connectivity's `network.json`.
+Excluded orgs persist to `~/.config/quickshell/github-excluded-orgs.json`; the panel has no editor for them yet.
 
 Dependencies: [`gh`](https://cli.github.com/) (authenticated — `gh auth login`, plus `gh auth refresh -h github.com -s notifications -s repo` for notifications/private repos) and `jq`.
 
-Keybind:
-
-```lua
-hl.bind(mainMod .. " + G", hl.dsp.global("quickshell:toggle-github"), desc("toggle github widget"))
-```
-
 ### Attribution
 
-`Service.qml` and `github-fetch` are ported near-verbatim from [robzolkos/omarchy-github](https://github.com/robzolkos/omarchy-github) (MIT License, Copyright (c) 2026 Rob Zolkos) — a plugin for [Omarchy Quattro](https://github.com/basecamp/omarchy)'s Quickshell bar. That data layer had no Omarchy-specific coupling to begin with. `Github.qml` (the UI) is a fresh implementation against this repo's own `Popup`/`Theme` conventions rather than Omarchy's `qs.Commons`/`qs.Ui` component library, which this repo doesn't have — it ports the original panel's feature set, cursor/filter/sort logic, and mark-as-read flow.
+`Service.qml` and `github-fetch` are ported near-verbatim from [robzolkos/omarchy-github](https://github.com/robzolkos/omarchy-github) (MIT License, Copyright (c) 2026 Rob Zolkos) — a plugin for [Omarchy Quattro](https://github.com/basecamp/omarchy)'s Quickshell bar. That data layer had no Omarchy-specific coupling to begin with.
 
-## `ports/` — dev servers
+## `panel/services/ports/` — dev servers (panel's Ports section)
 
 Every TCP socket you have in `LISTEN` state, one row per **process** rather than
-per port, labelled with the git project it was started in. Toggle with **SUPER + P**.
-
-`j`/`k` or the arrows move the cursor, `Enter` opens a row that speaks HTTP (or
-copies the URL of one that doesn't), `o` opens, `c` copies `http://localhost:PORT`,
-`x` stops, `r` rescans, `Esc` closes.
+per port, labelled with the git project it was started in.
 
 Only sockets whose owning process the kernel reveals are listed, which is exactly
 your own processes — the DNS resolver and the print spooler never show up. A Godot
@@ -145,24 +133,15 @@ confirming a stop.
 
 Dependencies: `ss` (iproute2), `jq`, `curl`, `wl-copy`, `xdg-open`.
 
-Keybind:
-
-```lua
-hl.bind(mainMod .. " + P", hl.dsp.global("quickshell:toggle-ports"), desc("toggle dev servers panel"))
-```
-
 ### Attribution
 
-The idea, `ports-scan`, `ports-stop` and `Scanner.qml` come from
+The idea, `ports-scan`, `ports-stop` and the scanner in `PortsService.qml` come from
 [rubenmeza/omarchy-ports](https://github.com/rubenmeza/omarchy-ports) (MIT License,
 Copyright (c) 2026 Ruben Meza) — a plugin for [Omarchy
 Quattro](https://github.com/basecamp/omarchy)'s Quickshell bar. The two bash helpers
 are vendored unmodified apart from an attribution header: they are plain `ss`/`/proc`
 scripts with no Omarchy coupling, and the pid-identity check in `ports-stop` is the
-most careful part of the original. `Scanner.qml` is a light port — the plugin
+most careful part of the original. The scanner is a light port — the plugin
 settings object became plain properties, the helper paths point here, and
 `omarchy-launch-browser` became `xdg-open`, which is what the other widgets in this
-repo open URLs with. `Ports.qml` (the UI) is a fresh implementation against this
-repo's own `Popup`/`Theme` conventions rather than Omarchy's `qs.Commons`/`qs.Ui`
-component library, which this repo doesn't have — it carries over the original
-panel's cursor model, the browsable/exposed distinctions and the two-step stop flow.
+repo open URLs with.

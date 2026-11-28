@@ -1,1 +1,3 @@
 Usage 1.0 Usage.qml
+UsageContent 1.0 UsageContent.qml
+singleton UsageService 1.0 UsageService.qml

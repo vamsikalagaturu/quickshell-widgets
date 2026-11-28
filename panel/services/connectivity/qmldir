@@ -1,0 +1,3 @@
+singleton SpeedTest 1.0 SpeedTest.qml
+singleton ConnectivityService 1.0 ConnectivityService.qml
+ConnEditor 1.0 ConnEditor.qml
