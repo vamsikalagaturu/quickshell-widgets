@@ -161,4 +161,38 @@ Singleton {
         if (r.kind === "sink") Pipewire.preferredDefaultAudioSink = r.node
         else if (r.kind === "source") Pipewire.preferredDefaultAudioSource = r.node
     }
+
+    // ---- stream routing ----
+    // Moving a stream goes through pactl: Pipewire's node id is the stream's
+    // "object.id" property there, and the move takes pactl's own index.
+    property var streamRoutes: ({})   // pipewire node id -> { index, device: device name }
+    function refreshRoutes() { if (!routesProc.running) routesProc.running = true }
+    function routeOf(stream) { return stream ? streamRoutes[stream.id] || null : null }
+    function moveStream(stream, device) {
+        var route = routeOf(stream)
+        if (!route || !device) return
+        var cmd = stream.isSink ? "move-sink-input" : "move-source-output"
+        moveProc.exec(["pactl", cmd, String(route.index), device.name])
+    }
+    Process {
+        id: routesProc
+        command: ["sh", "-c", "pactl -f json list sink-inputs; echo; pactl -f json list source-outputs; echo; pactl -f json list sinks; echo; pactl -f json list sources"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                var parts = text.trim().split("\n").filter(l => l.trim().length)
+                if (parts.length < 4) return
+                try {
+                    var inputs = JSON.parse(parts[0]), outputs = JSON.parse(parts[1])
+                    var sinkNames = {}, sourceNames = {}
+                    for (var s of JSON.parse(parts[2])) sinkNames[s.index] = s.name
+                    for (var t of JSON.parse(parts[3])) sourceNames[t.index] = t.name
+                    var routes = {}
+                    for (var i of inputs) routes[i.properties["object.id"]] = { index: i.index, device: sinkNames[i.sink] }
+                    for (var o of outputs) routes[o.properties["object.id"]] = { index: o.index, device: sourceNames[o.source] }
+                    win.streamRoutes = routes
+                } catch (e) {}
+            }
+        }
+    }
+    Process { id: moveProc; onExited: win.refreshRoutes() }
 }

@@ -23,12 +23,51 @@ UI.SectionPage {
                 toggleMute: () => Volume.VolumeService.toggleNode(node),
                 activate: () => Volume.VolumeService.makeDefault(record),
                 setLevel: v => Volume.VolumeService.setVolume(record, v),
-                adjust: d => Volume.VolumeService.adjustNode(node, d * 0.05)
+                adjust: d => Volume.VolumeService.adjustNode(node, d * 0.05),
+                details: kind === "stream" || kind === "recstream" ? () => root.openStream(node) : undefined
             })
         }
         return rows
     }
-    blocks: {
+    property var stream: null
+    property string mainTab: ""
+    function openStream(node) {
+        mainTab = activeTab
+        stream = node
+        currentTab = ""
+        Volume.VolumeService.refreshRoutes()
+        reset()
+        Qt.callLater(scrollToTop)
+    }
+    function closeStream() {
+        stream = null
+        currentTab = mainTab
+        reset()
+        Qt.callLater(scrollToTop)
+    }
+    escapeHandler: () => { if (!stream) return false; closeStream(); return true }
+
+    function streamBlocks() {
+        var s = Volume.VolumeService
+        var node = s.audioNodes.find(n => n === stream)
+        if (!node) return [{ type: "hero", icon: "music", title: "Stream ended", sub: "", onBack: () => root.closeStream() }]
+        var route = s.routeOf(node)
+        var devices = node.isSink ? s.sinks : s.sources
+        var rows = devices.map(d => {
+            var here = !!route && route.device === d.name
+            return { id: "route-" + d.id, icon: node.isSink ? "speaker" : "mic", title: s.label(d), active: here,
+                     trail: here ? "chip" : "value", value: here ? "Current" : "Move here", tone: "ok",
+                     activate: () => { if (!here) s.moveStream(node, d) } }
+        })
+        return [
+            { type: "hero", icon: node.isSink ? "volume-2" : "mic", title: s.label(node),
+              sub: route ? "" : "Reading route…", onBack: () => root.closeStream() },
+            { type: "group", title: node.isSink ? "Play through" : "Record from", rows: rows }
+        ]
+    }
+
+    blocks: stream ? streamBlocks() : mainBlocks()
+    function mainBlocks() {
         var s = Volume.VolumeService
         var output = audioRows(s.sinks, "sink")
         var input = audioRows(s.sources, "source")

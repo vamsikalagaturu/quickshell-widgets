@@ -37,7 +37,21 @@ Singleton {
     }
     function toggleWifi() { Networking.wifiEnabled = !Networking.wifiEnabled }
     function toggleBluetooth() { if (adapter) adapter.enabled = !adapter.enabled }
-    function activateBluetooth(d) { if (d.connected) d.disconnect(); else if (d.paired || d.bonded) d.connect(); else d.pair() }
+    function activateBluetooth(d) {
+        if (d.connected) d.disconnect()
+        else if (d.paired || d.bonded) d.connect()
+        else if (d.pairing) d.cancelPair()
+        else { d.trusted = true; d.pair() }
+    }
+    // A device that finishes pairing from the panel connects straight away.
+    Instantiator {
+        model: service.devices
+        delegate: Connections {
+            required property var modelData
+            target: modelData
+            function onPairedChanged() { if (modelData.paired && !modelData.connected) modelData.connect() }
+        }
+    }
     function activateNetwork(n) { if (n.connected) n.disconnect(); else n.connect() }
     function needsPsk(n) { return n.security !== WifiSecurityType.Open && !n.known }
     function toggleAutoconnect() { if (wiredDevice) wiredDevice.autoconnect = !wiredDevice.autoconnect }
@@ -62,6 +76,70 @@ Singleton {
     function refreshConns() { if (!connsProc.running) connsProc.running = true }
     onActiveChanged: if (active) { refreshScan(); refreshActive(); refreshConns(); refreshVpns() }
     Component.onCompleted: { refreshScan(); refreshActive(); refreshConns(); refreshVpns() }
+
+    readonly property bool airplane: !wifiEnabled && !(adapter && adapter.enabled)
+    function setAirplane(on) {
+        Networking.wifiEnabled = !on
+        if (adapter) adapter.enabled = !on
+    }
+
+    function forgetConnection(uuid) { forgetProc.exec(["nmcli", "connection", "delete", "uuid", uuid]) }
+    Process { id: forgetProc; onExited: { service.refreshConns(); service.refreshScan() } }
+
+    property var passwords: ({})
+    function readPassword(uuid) {
+        passwordProc.uuid = uuid
+        passwordProc.exec(["nmcli", "-s", "-g", "802-11-wireless-security.psk", "connection", "show", "uuid", uuid])
+    }
+    Process {
+        id: passwordProc
+        property string uuid: ""
+        stdout: StdioCollector {
+            onStreamFinished: {
+                var next = Object.assign({}, service.passwords)
+                next[passwordProc.uuid] = text.trim()
+                service.passwords = next
+            }
+        }
+    }
+
+    readonly property bool hotspotActive: !!(wifiDevice && activeInfo[wifiDevice.name] && activeInfo[wifiDevice.name].conn === "Hotspot")
+    property var hotspotInfo: ({})
+    property bool hotspotBusy: false
+    property string hotspotError: ""
+    function setHotspot(on) {
+        if (!wifiDevice) return
+        hotspotBusy = true
+        hotspotError = ""
+        hotspotProc.exec(on ? ["nmcli", "device", "wifi", "hotspot", "ifname", wifiDevice.name]
+                            : ["nmcli", "connection", "down", "Hotspot"])
+    }
+    function refreshHotspotInfo() {
+        if (wifiDevice) hotspotInfoProc.exec(["nmcli", "device", "wifi", "show-password", "ifname", wifiDevice.name])
+    }
+    onHotspotActiveChanged: if (hotspotActive) refreshHotspotInfo(); else hotspotInfo = ({})
+    Process {
+        id: hotspotProc
+        stderr: StdioCollector { id: hotspotErr }
+        onExited: code => {
+            service.hotspotBusy = false
+            if (code) service.hotspotError = hotspotErr.text.trim()
+            service.refreshActive()
+        }
+    }
+    Process {
+        id: hotspotInfoProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                var info = {}
+                for (var line of text.split("\n")) {
+                    var m = line.match(/^(SSID|Security|Password):\s*(.*)$/)
+                    if (m) info[m[1].toLowerCase()] = m[2].trim()
+                }
+                service.hotspotInfo = info
+            }
+        }
+    }
 
     property var vpns: []
     property string vpnBusy: ""

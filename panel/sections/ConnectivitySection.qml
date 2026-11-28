@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Networking
 import "../../common"
 import "../services/connectivity" as Conn
@@ -25,16 +26,21 @@ UI.SectionPage {
     function openSettings(uuid) {
         if (!uuid) return
         pskNetwork = null
+        passwordShown = false
+        armed = ""
         mainTab = activeTab
         editUuid = uuid
         currentTab = ""
         editor.open(uuid)
+        Conn.ConnectivityService.readPassword(uuid)
         reset()
         Qt.callLater(scrollToTop)
     }
     property string mainTab: ""
     function closeSettings() {
         editUuid = ""
+        passwordShown = false
+        Conn.ConnectivityService.passwords = ({})
         currentTab = mainTab
         reset()
         Qt.callLater(scrollToTop)
@@ -50,7 +56,35 @@ UI.SectionPage {
     escapeHandler: () => {
         if (pskNetwork) { pskNetwork = null; return true }
         if (editUuid) { closeSettings(); return true }
+        if (btAddress) { closeDevice(); return true }
         return false
+    }
+
+    property string btAddress: ""
+    function openDevice(address) {
+        mainTab = activeTab
+        btAddress = address
+        currentTab = ""
+        reset()
+        Qt.callLater(scrollToTop)
+    }
+    function closeDevice() {
+        btAddress = ""
+        armed = ""
+        currentTab = mainTab
+        reset()
+        Qt.callLater(scrollToTop)
+    }
+
+    property bool passwordShown: false
+    property string armed: ""
+    Timer { id: disarm; interval: 4000; onTriggered: root.armed = "" }
+    function confirmRow(id, row, action) {
+        var armedNow = armed === id
+        return Object.assign(row, {
+            id: id, title: armedNow ? row.title + "?" : row.title, sub: armedNow ? "Click again to confirm" : row.sub,
+            trail: armedNow ? "chip" : "none", value: "Confirm", tone: "danger",
+            activate: () => { if (root.armed !== id) { root.armed = id; disarm.restart() } else { root.armed = ""; action() } } })
     }
     function wifiUuid(n) {
         var s = Conn.ConnectivityService
@@ -65,7 +99,30 @@ UI.SectionPage {
         return s.wiredDevice && s.wiredDevice.connected && s.ethConn ? s.ethConn.uuid : ""
     }
 
-    blocks: editUuid ? settingsBlocks() : mainBlocks()
+    blocks: editUuid ? settingsBlocks() : btAddress ? deviceBlocks() : mainBlocks()
+
+    function deviceBlocks() {
+        var s = Conn.ConnectivityService
+        var d = s.devices.find(x => x.address === btAddress)
+        var back = () => root.closeDevice()
+        if (!d) return [{ type: "hero", icon: "bluetooth", title: "Device gone", sub: btAddress, onBack: back }]
+        var name = d.name || d.deviceName || d.address
+        var chips = []
+        if (d.batteryAvailable) chips.push({ label: "Battery " + Math.round(d.battery * 100) + "%", tone: d.battery < 0.2 ? "warn" : "ok" })
+        return [
+            { type: "hero", icon: String(d.icon).indexOf("headphone") >= 0 || String(d.icon).indexOf("headset") >= 0 ? "headphones" : "bluetooth",
+              title: name, sub: d.address + " · " + (d.connected ? "Connected" : d.paired || d.bonded ? "Paired" : "Not paired"),
+              chips: chips, onBack: back },
+            { type: "group", title: "Device", rows: [
+                { id: "bt-connect", icon: "bluetooth", title: d.connected ? "Disconnect" : "Connect", trail: "none",
+                  activate: () => s.activateBluetooth(d) },
+                { id: "bt-trust", icon: "shield-check", title: "Trusted", sub: "Reconnects without asking", trail: "toggle",
+                  on: d.trusted, toggle: () => d.trusted = !d.trusted },
+                confirmRow("bt-forget", { icon: "trash-2", title: "Forget device", sub: "Unpair; it has to pair again to connect" },
+                           () => { d.forget(); root.closeDevice() })
+            ] }
+        ]
+    }
 
     function mainBlocks() {
         var s = Conn.ConnectivityService
@@ -109,9 +166,16 @@ UI.SectionPage {
 
         var mainDevs = topList(s.devices, d => d.connected || d.paired || d.bonded)
         var otherDevs = s.devices.length - mainDevs.length
-        var btRows = (!!query.trim() || btShowAll ? s.devices : mainDevs).map(d => ({ id: "bt-" + d.address, icon: "bluetooth", title: d.name || d.deviceName || d.address,
-            sub: (d.connected ? "Connected" : d.paired || d.bonded ? "Paired" : "Available") + (d.batteryAvailable ? " · battery " + Math.round(d.battery * 100) + "%" : ""),
-            active: d.connected, trail: d.connected ? "chip" : "value", value: d.connected ? "Connected" : "Connect", tone: "ok", activate: () => s.activateBluetooth(d) }))
+        var btRows = (!!query.trim() || btShowAll ? s.devices : mainDevs).map(d => {
+            var known = d.paired || d.bonded
+            return { id: "bt-" + d.address, icon: "bluetooth", title: d.name || d.deviceName || d.address,
+                sub: (d.connected ? "Connected" : d.pairing ? "Pairing…" : known ? "Paired" : "Available")
+                     + (d.batteryAvailable ? " · battery " + Math.round(d.battery * 100) + "%" : ""),
+                active: d.connected, trail: d.connected || d.pairing ? "chip" : "value", tone: d.pairing ? "warn" : "ok",
+                value: d.connected ? "Disconnect" : d.pairing ? "Cancel" : known ? "Connect" : "Pair",
+                activate: () => s.activateBluetooth(d),
+                details: known ? () => root.openDevice(d.address) : undefined }
+        })
         if (otherDevs > 0 && !query.trim())
             btRows.push(moreRow("bt-more", btShowAll, otherDevs === 1 ? "1 more device" : otherDevs + " more devices",
                                 () => root.btShowAll = !root.btShowAll))
@@ -144,10 +208,14 @@ UI.SectionPage {
               facts: connectionFacts(), expanded: root.heroExpanded,
               onToggle: () => root.heroExpanded = !root.heroExpanded,
               onDetails: cur ? () => root.openSettings(cur) : undefined },
+            { type: "group", rows: [{ id: "airplane", icon: "plane", title: "Airplane mode",
+                sub: s.airplane ? "Wi-Fi and Bluetooth are off" : "Turns Wi-Fi and Bluetooth off", trail: "toggle",
+                on: s.airplane, toggle: () => s.setAirplane(!s.airplane) }] },
             { type: "tabs", items: tabs },
             { type: "group", tab: "wifi", title: "Wi-Fi", toggle: s.wifiEnabled, onToggled: () => s.toggleWifi(), rows: wifiRows,
               action: s.wifiEnabled ? (s.wifiRescanning ? "Scanning…" : "Rescan") : "", actionBusy: s.wifiRescanning,
               onAction: () => { if (!s.wifiRescanning) s.rescanWifi() } },
+            { type: "group", tab: "wifi", title: "Hotspot", rows: hotspotRows() },
             { type: "group", tab: "bluetooth", title: "Bluetooth", toggle: !!(s.adapter && s.adapter.enabled), onToggled: () => s.toggleBluetooth(), rows: btRows,
               action: s.adapter && s.adapter.enabled ? (s.adapter.discovering ? "Stop scan" : "Scan") : "",
               busy: !!(s.adapter && s.adapter.discovering),
@@ -158,6 +226,29 @@ UI.SectionPage {
     }
 
     property bool heroExpanded: false
+
+    function secretRow(id, title, secret) {
+        return { id: id, icon: "lock", title: title,
+                 sub: !secret ? "Not available" : passwordShown ? secret : "•".repeat(Math.min(secret.length, 16)),
+                 trail: "buttons", buttons: [{ icon: passwordShown ? "eye-off" : "eye", action: "reveal" }, { icon: "copy", action: "copy" }],
+                 button: action => {
+                     if (action === "reveal") root.passwordShown = !root.passwordShown
+                     else if (secret) Quickshell.clipboardText = secret
+                 } }
+    }
+    function hotspotRows() {
+        var s = Conn.ConnectivityService
+        var rows = [{ id: "hotspot", icon: "radio-tower", title: "Hotspot",
+            sub: s.hotspotBusy ? "Working…" : s.hotspotError ? s.hotspotError : s.hotspotActive ? "Sharing this computer's connection"
+                 : "Share the connection; Wi-Fi disconnects while it runs",
+            subTone: s.hotspotError ? "danger" : "", trail: "toggle", on: s.hotspotActive,
+            toggle: () => { if (!s.hotspotBusy) s.setHotspot(!s.hotspotActive) } }]
+        if (s.hotspotActive) {
+            rows.push({ id: "hotspot-ssid", icon: "wifi", title: "Network name", trail: "value", value: s.hotspotInfo.ssid || "…" })
+            rows.push(secretRow("hotspot-password", "Password", s.hotspotInfo.password || ""))
+        }
+        return rows
+    }
 
     function signalIcon(percent) {
         return percent < 0 ? "wifi" : percent >= 67 ? "wifi" : percent >= 34 ? "wifi-high" : "wifi-low"
@@ -254,6 +345,12 @@ UI.SectionPage {
         var labels = { conn: "Connection", ipv4: "IPv4", ipv6: "IPv6", link: "Link", wifi: "Wi-Fi" }
         out.push({ type: "tabs", items: order.map(g => ({ id: "set-" + g, label: labels[g] || g })) })
         order.forEach(g => out.push({ type: "group", tab: "set-" + g, title: e.groupLabel(g), rows: groups[g] }))
+        var s = Conn.ConnectivityService
+        var manage = []
+        if (c.type === "wifi" && !c.eap) manage.push(secretRow("wifi-password", "Password", s.passwords[c.uuid] || ""))
+        manage.push(confirmRow("forget", { icon: "trash-2", title: "Forget network", sub: "Deletes the saved connection and its password" },
+                               () => { s.forgetConnection(c.uuid); root.closeSettings() }))
+        out.push({ type: "group", tab: "set-conn", title: "Saved network", rows: manage })
         return out
     }
 
